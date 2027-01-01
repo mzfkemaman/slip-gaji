@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Payslip Template 2</title>
+<link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#55585c"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;background:#eee;color:#111}main{max-width:820px;margin:auto;padding:12px}
+fieldset{background:#fff;border:1px solid #ccc;border-radius:8px;margin:0 0 10px}legend{font-weight:bold}label{font-size:12px;display:block}
+input,select,textarea{width:100%;padding:8px;font-size:16px}input[type=checkbox]{width:22px;height:22px;flex:none;margin:0}
+.b{display:flex;gap:6px;align-items:center;margin-bottom:8px}.b .l{width:34%;font-size:12px;flex:none}.b .x{width:auto;flex:none;margin:0}
+button{padding:10px 14px;margin:0 6px 10px 0;font-size:14px}
+#slip{background:#fff;padding:14px;font-size:11px}#slip img{float:right;max-height:55px;max-width:120px}
+#slip table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{padding:2px 4px;vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.r{text-align:right!important}.hd{border-bottom:2px solid #000;padding-bottom:6px;clear:both}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.m{border:1px solid #000}.m th{border:1px solid #000;font-weight:normal}.m td,.m th{border-left:1px solid #000;border-right:1px solid #000}.m .t td{border-top:1px solid #000}
+.sum{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;border-top:0}.sum>div{padding:6px}.sum>div+div{border-left:1px solid #000}.sum td{padding:3px 4px}
+.ttd{display:flex;justify-content:space-between;margin-top:55px}.ttd span{width:38%;border-top:1px solid #000;text-align:center;padding-top:4px}.mid{text-align:center}
+@media(max-width:520px){#slip{font-size:9px;padding:8px}}
+@media print{@page{size:A4;margin:10mm}body{background:#fff}main{padding:0;max-width:none}.np{display:none}#slip{padding:0;font-size:11px}}
+</style></head><body><main>
+<div class="np">
+<p id="balik"><a href="index.html">&larr; Slip Gaji (Template 1)</a></p>
+<fieldset><legend>Tampal maklumat di sini</legend><textarea id="tampal" rows="7" placeholder="Employee Name : ...&#10;BASIC PAY 2,750.00&#10;ALLOWANCE 200.00"></textarea><button onclick="isi()">Auto isi</button><div id="status"></div></fieldset>
+<fieldset><legend>Logo syarikat</legend><input type="file" id="fail" accept="image/*" onchange="pilihLogo(this)"><button onclick="buangLogo()">Buang logo</button></fieldset>
+<div id="form"></div>
+<button onclick="simpan()">Simpan pekerja</button><button onclick="simpanPDF()">Simpan PDF</button><button onclick="simpanExcel()">Simpan Excel</button><button onclick="window.print()">Cetak</button>
+<fieldset><legend>Pekerja disimpan</legend><select id="senarai" onchange="muat(this.value)"></select></fieldset>
+</div>
+<div id="slip"></div>
+</main>
+<script>
+// [id, label borang, label slip, jenis]
+const G={
+"Syarikat":[["syk","Nama syarikat",""],["alamat","Alamat",""],["tarikh","Tarikh bayaran","Payment Date","date"]],
+"Pekerja":[["nama","Nama pekerja","Employee Name"],["kod","Kod pekerja","Employee Code"],["ic","No. K/P","IC Number"],["cukai","No. cukai","Tax Number"],["nosocso","No. SOCSO","SOCSO Number"],["noepf","No. EPF","EPF Number"],["jab","Jabatan","Department Name"],["dari","Tempoh gaji dari","Pay Period","date"],["hingga","Tempoh gaji hingga","","date"]],
+"Bank":[["cara","Cara bayaran","Pay Mode"],["bank","Nama bank","Bank Name"],["akaun","No. akaun","Ac.No"]],
+"Potongan pekerja (kosong = auto untuk EPF, EIS, SOCSO)":[["epf","EPF","Employee EPF","number"],["eis","EIS","Employee EIS","number"],["socso","SOCSO","Employee SOCSO","number"],["skbbk","SKBBK","SKBBK","number"],["zakat","Zakat","Zakat","number"],["pcb","MTD/PCB","MTD/PCB","number"]],
+"Caruman majikan (kosong = auto)":[["mepf","EPF majikan","Employer EPF","number"],["meis","EIS majikan","Employer EIS","number"],["msocso","SOCSO majikan","Employer SOCSO","number"]],
+"Ringkasan":[["gross","Papar Gross Wages","Gross Wages","none"],["nett","Papar Nett Wages","Nett Wages","none"],["al","Baki AL (cuti tahunan)","AL/Bal/YTD","number"],["ml","Baki ML (cuti sakit)","ML/Bal/YTD","number"],["sg","Ruang tandatangan","","none"],["sn","Ayat system generated","","none"]]};
+const FD=Object.values(G).flat(),ids=FD.map(f=>f[0]);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rm=x=>x.toLocaleString("en-MY",{minimumFractionDigits:2,maximumFractionDigits:2});
+const bulat=x=>Math.round(x*100)/100;
+const baca=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
+const tulis=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+// Warganegara bawah 60 tahun
+function epf(w){if(w<=10)return[0,0];const s=w<=5000?20:100;const u=w>20000?w:Math.ceil(w/s-1e-9)*s;
+return[Math.ceil(u*11/100-1e-9),Math.ceil(u*(w<=5000?13:12)/100-1e-9)]}
+function mid(w){return w<=0?0:(Math.ceil(Math.min(w,6000)/100-1e-9))*100-50}
+const lima=(m,r)=>m?(Math.floor(m*r/1000+1e-9)+0.5)/10:0; // r = kadar x 10000
+// logo: ditukar ke JPEG supaya boleh masuk PDF dan Excel
+let logo=baca("logo",null);
+function pilihLogo(el){const f=el.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image;
+im.onload=()=>{const r=Math.min(1,600/Math.max(im.width||600,im.height||600)),c=document.createElement("canvas");c.width=Math.max(1,Math.round((im.width||600)*r));c.height=Math.max(1,Math.round((im.height||600)*r));
+const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+logo={url:c.toDataURL("image/jpeg",.92),w:c.width,h:c.height};tulis("logo",logo);lukis()};
+im.onerror=()=>$("status").textContent="Fail logo tidak dapat dibaca. Cuba PNG atau JPG.";im.src=u}
+function buangLogo(){logo=null;tulis("logo",null);$("fail").value="";lukis()}
+const saizLogo=(mw,mh)=>{const r=Math.min(mw/logo.w,mh/logo.h);return[Math.round(logo.w*r),Math.round(logo.h*r)]};
+
+
+
+$("form").innerHTML=Object.entries(G).map(([t,f])=>`<fieldset><legend>${t}</legend>${f.map(([k,l,,y="text"])=>`<div class="b"><input type="checkbox" id="on_${k}" aria-label="Papar ${l}"><span class="l">${l}</span>${y=="none"?"":`<input id="${k}" type="${y}" ${y=="number"?'step="0.01" inputmode="decimal"':""}>`}</div>`).join("")}</fieldset>`).join("")
++["E","P"].map(j=>`<fieldset><legend>${j=="E"?"Pendapatan (Earnings)":"Potongan tambahan"}</legend><div id="rows${j}"></div><button type="button" onclick="tambah('${j}');lukis()">+ Tambah baris</button></fieldset>`).join("");
+// jadikan blok pendapatan di atas potongan
+$("form").insertBefore($("rowsE").parentNode,$("form").children[3]);
+function tambah(j,nama="",amaun="",on=true){const d=document.createElement("div");d.className="b";
+d.innerHTML=`<input type="checkbox" aria-label="Papar"><input class="n" placeholder="Butiran" aria-label="Butiran"><input class="a" type="number" step="0.01" inputmode="decimal" placeholder="RM" aria-label="Amaun"><button type="button" class="x" aria-label="Buang">&times;</button>`;
+const[c,a,b,x]=d.children;c.checked=on;a.value=nama;b.value=amaun;x.onclick=()=>{d.remove();lukis()};$("rows"+j).appendChild(d)}
+const barisDari=j=>[...$("rows"+j).children].map(d=>({on:d.children[0].checked,n:d.children[1].value.trim(),a:d.children[2].value}));
+const on=k=>$("on_"+k).checked,val=k=>$(k)?$(k).value.trim():"",num=k=>parseFloat(val(k))||0;
+const tgl=x=>x?x.split("-").reverse().join("-"):"";
+let D;
+function lukis(){
+const ambil=j=>barisDari(j).filter(r=>r.on&&(r.n||r.a)).map(r=>[r.n||"-",parseFloat(r.a)||0]);
+const jum=A=>bulat(A.reduce((a,x)=>a+x[1],0));
+const E=ambil("E"),gaji=jum(E),asasEPF=jum(E.filter(x=>!/overtime|\bot\b|lebih masa|claim|tuntutan|travel/i.test(x[0])));
+const m=mid(gaji),[ee,em]=epf(asasEPF);
+const auto={epf:ee,eis:m*2/1000,socso:lima(m,50),mepf:em,meis:m*2/1000,msocso:lima(m,175)};
+for(const k in auto)$(k).placeholder="Auto: "+rm(auto[k]);
+const amt=k=>val(k)===""?(auto[k]||0):num(k);
+const P=[];for(const[k,l]of[["epf","EMPLOYEE EPF"],["eis","EMPLOYEE EIS"],["socso","EMPLOYEE SOCSO"],["skbbk","SKBBK"],["zakat","ZAKAT"],["pcb","MTD/PCB"]])if(on(k)&&(k in auto||amt(k)))P.push([l,amt(k)]);
+P.push(...ambil("P"));
+const te=jum(E),td=jum(P),lab=k=>FD.find(f=>f[0]==k)[2];
+const pasang=ks=>ks.filter(on).map(k=>[lab(k),val(k)]);
+const info=pasang(["nama","kod","ic","cukai","nosocso","noepf","jab"]);
+if(on("dari"))info.push(["Pay Period",[tgl(val("dari")),tgl(val("hingga"))].filter(Boolean).join(" TO ")]);
+const S1=[];if(on("gross"))S1.push(["Gross Wages",rm(te)]);for(const k of["mepf","meis","msocso"])if(on(k))S1.push([lab(k),rm(amt(k))]);
+const S2=[];if(on("nett"))S2.push(["Nett Wages",rm(bulat(te-td))]);for(const k of["epf","eis","socso","skbbk","zakat","pcb"])if(on(k))S2.push([lab(k),rm(amt(k))]);
+for(const k of["al","ml"])if(on(k))S2.push([lab(k),rm(num(k))]);
+D={syk:on("syk")?val("syk"):"",alamat:on("alamat")?val("alamat"):"",bayar:on("tarikh")?"Payment Date : "+tgl(val("tarikh")):"",info,E,P,te,td,S1,S2,bank:pasang(["cara","bank","akaun"]),
+sign:on("sg")?["Employer Signature","Employee Signature"]:[],nota:on("sn")?"This is system generated payslip":""};
+const kv=A=>`<table>${A.map(x=>`<tr><td>${esc(x[0])} :</td><td class="r">${esc(x[1])}</td></tr>`).join("")}</table>`;
+const n=Math.max(E.length,P.length,8);
+$("slip").innerHTML=`${logo?`<img src="${logo.url}" alt="Logo">`:""}<b style="font-size:1.4em">${esc(D.syk)}</b><br>${esc(D.alamat)}<div class="r hd">${esc(D.bayar)}&nbsp;</div>
+<div class="grid">${D.info.map(x=>`<div>${x[0]} : ${esc(x[1])}</div>`).join("")}</div>
+<table class="m"><colgroup><col style="width:34%"><col style="width:16%"><col style="width:34%"><col style="width:16%"></colgroup><tr><th>EARNINGS DESCRIPTION</th><th class="r">EARNINGS</th><th>DEDUCTIONS DESCRIPTION</th><th class="r">DEDUCTIONS</th></tr>
+${[...Array(n)].map((_,i)=>`<tr><td>${esc(E[i]?.[0]??"")}&nbsp;</td><td class="r">${E[i]?rm(E[i][1]):""}</td><td>${esc(P[i]?.[0]??"")}</td><td class="r">${P[i]?rm(P[i][1]):""}</td></tr>`).join("")}
+<tr class="t"><td class="r">Total Earnings</td><td class="r">${rm(te)}</td><td class="r">Total Deductions</td><td class="r">${rm(td)}</td></tr></table>
+<div class="sum"><div>${kv(S1)}<br>${D.bank.map(x=>`${x[0]} : ${esc(x[1])}<br>`).join("")}</div><div>${kv(S2)}</div></div>
+${D.sign.length?`<div class="ttd">${D.sign.map(x=>`<span>${x}</span>`).join("")}</div>`:""}${D.nota?`<p class="mid">${D.nota}</p>`:""}`}
+
+// tampal: cari label di mana-mana, nilai ialah teks selepasnya
+const A={nama:"employee name|nama pekerja|nama|name",kod:"employee code|employee no|kod pekerja|no pekerja",ic:"ic number|nric no|nric|no kp|no k/p|ic no",cukai:"tax number|tax no|no cukai",nosocso:"socso number|socso no|no socso|no perkeso",noepf:"epf number|epf no|no epf|no kwsp",jab:"department name|department|jabatan",dari:"pay period|tempoh gaji",tarikh:"payment date|pay date|tarikh bayaran",
+cara:"pay mode|payment method|cara bayaran",bank:"bank name|nama bank|bank",akaun:"ac no|acc no|account no|no akaun",syk:"company name|nama syarikat",alamat:"address|alamat",
+epf:"employee epf|kwsp pekerja",eis:"employee eis",socso:"employee socso",skbbk:"skbbk|lindung 24 jam",zakat:"zakat",pcb:"mtd/pcb|pcb|mtd",mepf:"employer epf",meis:"employer eis",msocso:"employer socso",al:"al/bal/ytd",ml:"ml/bal/ytd",
+"E:BASIC PAY":"basic pay|basic salary|gaji asas|gaji pokok","E:ALLOWANCE":"allowance|elaun","E:OVERTIME":"overtime|lebih masa","E:COMMISSION":"commission|komisen","E:INCENTIVE":"incentive|insentif","E:BONUS":"bonus","E:CLAIM":"claim|tuntutan","P:ADVANCE":"advance|pendahuluan","P:LOAN":"loan|pinjaman","P:UNPAID LEAVE":"unpaid leave|cuti tanpa gaji",
+_:"total earnings|total deductions|gross wages|nett wages|net wages|earnings description|deductions description|earnings|deductions"};
+const KUNCI={};for(const k in A)for(const a of A[k].split("|"))KUNCI[a.replace(/[^a-z]/g,"")]=k;
+const RE=new RegExp("(?<![a-z])("+Object.values(A).join("|").split("|").sort((a,b)=>b.length-a.length).map(a=>a.replace(/[\/]/g,"[/ ]?").replace(/ /g,"[ .]*")).join("|")+")(?![a-z])","gi");
+const NOM=["epf","eis","socso","skbbk","zakat","pcb","mepf","meis","msocso","al","ml"];
+const iso=t=>{const m=t.match(/(\d{1,2})[\-\/.](\d{1,2})[\-\/.](\d{4})/);return m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:""};
+function hurai(teks){const x=teks.replace(/\r/g,"").replace(/[\t\u00a0]+/g,"  ");
+const M=[...x.matchAll(RE)].map(m=>({i:m.index,j:m.index+m[0].length,k:KUNCI[m[1].toLowerCase().replace(/[^a-z]/g,"")]})).filter(m=>{
+const sebelum=x.slice(0,m.i).split("\n").pop(),selepas=x.slice(m.j);
+return /^\s*$|\s{2,}$|[,;|]\s*$|\d\s+$/.test(sebelum)||/^[ .]*:/.test(selepas)||((NOM.includes(m.k)||/^[EP]:|^_$/.test(m.k))&&/^[ :]*(rm)?\s*\d/i.test(selepas))});
+const H={},E=[],P=[];
+M.forEach((m,i)=>{const k=m.k;if(!k||k=="_")return;
+const seg=x.slice(m.j,M[i+1]?.i??x.length).replace(/^[ .]*[:=]?\s*/,"");let v=seg.split(/\n|\s{3,}/)[0].trim().replace(/[,;|]+$/,"");
+if(NOM.includes(k)||/^[EP]:/.test(k)){const a=v.match(/^(?:rm)?\s*(\d[\d,]*(?:\.\d+)?)/i);if(!a)return;const n=a[1].replace(/,/g,"");
+if(NOM.includes(k))H[k]??=n;else{const L=k[0]=="E"?E:P,t=k.slice(2);if(!L.some(r=>r[0]==t))L.push([t,n])}return}
+if(k=="dari"){const d=seg.replace(/-\s*\n\s*/g,"-").match(/\d{1,2}[\-\/.]\d{1,2}[\-\/.]\d{4}/g);if(d){H.dari=iso(d[0]);if(d[1])H.hingga=iso(d[1])}return}
+if(k=="tarikh"){const d=iso(v);if(d)H.tarikh??=d;return}
+if(v&&v!="-")H[k]??=v});
+const baris=x.split(/\n|\s{3,}/).map(s=>s.trim()).filter(Boolean);
+if(!H.syk){const l=baris.find(s=>/(sdn\.?\s*bhd|enterprise|trading|resources|holdings|berhad$)/i.test(s)&&!/bank/i.test(s));if(l)H.syk=l.replace(/^.*?:\s*/,"")}
+if(!H.alamat){const l=baris.find(s=>/(?<![\d-])\d{5}\s+[A-Za-z]/.test(s));if(l)H.alamat=l}
+return{H,E,P}}
+function isi(){const{H,E,P}=hurai($("tampal").value),n=Object.keys(H).length+E.length+P.length;if(!n)return $("status").textContent="Tiada maklumat dikesan.";
+for(const k of ids)if($(k)&&!["syk","alamat"].includes(k))$(k).value="";
+for(const k in H)if($(k)){$(k).value=H[k];$("on_"+k).checked=true}
+if(E.length){$("rowsE").innerHTML="";E.forEach(r=>tambah("E",...r))}
+$("rowsP").innerHTML="";P.forEach(r=>tambah("P",...r));lukis();$("status").textContent=n+" maklumat diisi. Sila semak."}
+function zip(F){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+const crc=b=>{let c=~0;for(const x of b)c=T[(c^x)&255]^(c>>>8);return(~c)>>>0},le=(v,n)=>[...Array(n)].map((_,i)=>(v>>>(8*i))&255),E=new TextEncoder,out=[],cd=[];let at=0;
+for(const[nama,isiF]of F){const N=E.encode(nama),D=typeof isiF=="string"?E.encode(isiF):isiF,m=[...le(20,2),...le(0,2),...le(0,2),...le(0,2),...le(33,2),...le(crc(D),4),...le(D.length,4),...le(D.length,4),...le(N.length,2),0,0];
+out.push(new Uint8Array([80,75,3,4,...m]),N,D);cd.push(new Uint8Array([80,75,1,2,20,0,...m,0,0,0,0,0,0,0,0,0,0,...le(at,4)]),N);at+=30+N.length+D.length}
+const size=cd.reduce((a,b)=>a+b.length,0),end=new Uint8Array([80,75,5,6,0,0,0,0,...le(F.length,2),...le(F.length,2),...le(size,4),...le(at,4),0,0]);
+const all=[...out,...cd,end],u=new Uint8Array(all.reduce((a,b)=>a+b.length,0));let q=0;for(const a of all){u.set(a,q);q+=a.length}return u}
+
+
+
+function binaPDF(){let o="",y=806;const c=document.createElement("canvas").getContext("2d");
+const tx=(x,yy,t,z=9,{b,kanan,tengah,maks}={})=>{t=String(t).replace(/[^\x20-\x7e\xa0-\xff]/g,"?");const ukur=()=>{c.font=`${b?"bold ":""}${z}px Arial,Helvetica,sans-serif`;return c.measureText(t).width};let w=ukur();if(maks&&w>maks){z=z*maks/w;w=ukur()}
+if(kanan)x-=w;if(tengah)x-=w/2;o+=`0 0 0 rg BT /F${b?2:1} ${z.toFixed(2)} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${t.replace(/[\\()]/g,"\\$&")}) Tj ET\n`};
+const garis=(a,b,d,e,w=.7)=>o+=`0 0 0 RG ${w} w ${a} ${b} m ${d} ${e} l S\n`;
+const lip=(t,maks)=>{c.font="9px Arial";const r=[""];for(const w of String(t).split(" ")){const g=(r.at(-1)+" "+w).trim();if(c.measureText(g).width>maks&&r.at(-1))r.push(w);else r[r.length-1]=g}return r};
+let lw=0;if(logo){const[w,h]=saizLogo(110,50);lw=w+10;o+=`q ${w} 0 0 ${h} ${565-w} ${820-h} cm /Im1 Do Q\n`}
+tx(30,y,D.syk,13,{b:1,maks:535-lw});y-=14;for(const l of lip(D.alamat,535-lw)){tx(30,y,l);y-=12}
+y=Math.min(y-8,755);tx(565,y,D.bayar,9,{kanan:1});y-=10;garis(30,y,565,y,2);y-=16;
+for(let i=0;i<D.info.length;i+=3){let t=1;D.info.slice(i,i+3).forEach((a,j)=>{const x=30+j*180;tx(x,y,a[0]);const L=lip(": "+a[1],98);L.forEach((l,q)=>tx(x+75,y-q*11,l,9,{maks:102}));t=Math.max(t,L.length)});y-=t*11+6}
+y-=2;const atas=y,X=[30,230,305,490,565],n=Math.max(D.E.length,D.P.length,14);
+tx(36,atas-14,"EARNINGS DESCRIPTION");tx(299,atas-14,"EARNINGS",9,{kanan:1});tx(311,atas-14,"DEDUCTIONS DESCRIPTION");tx(559,atas-14,"DEDUCTIONS",9,{kanan:1});garis(30,atas-20,565,atas-20);y=atas-33;
+for(let i=0;i<n;i++){const e=D.E[i],p=D.P[i];if(e){tx(36,y,e[0],9,{maks:188});tx(299,y,rm(e[1]),9,{kanan:1})}if(p){tx(311,y,p[0],9,{maks:173});tx(559,y,rm(p[1]),9,{kanan:1})}y-=13}
+garis(30,y+6,565,y+6);tx(224,y-7,"Total Earnings",9,{kanan:1});tx(299,y-7,rm(D.te),9,{kanan:1});tx(484,y-7,"Total Deductions",9,{kanan:1});tx(559,y-7,rm(D.td),9,{kanan:1});
+const bt=y-14;for(const x of X)garis(x,atas,x,bt);garis(30,atas,565,atas);garis(30,bt,565,bt,1.5);
+let a=bt-18;for(const s of D.S1){tx(36,a,s[0]+" :");tx(210,a,s[1],9,{kanan:1});a-=15}a-=12;for(const s of D.bank){tx(36,a,s[0]);tx(120,a,": "+s[1],9,{maks:180});a-=12}
+let b=bt-18;for(const s of D.S2){tx(311,b,s[0]+" :");tx(485,b,s[1],9,{kanan:1});b-=15}
+y=Math.min(a,b,bt-40);garis(30,bt,30,y);garis(305,bt,305,y);garis(565,bt,565,y);garis(30,y,565,y);
+if(D.sign.length){y-=52;D.sign.forEach((t,i)=>{const x=i?385:30;garis(x,y,x+180,y);tx(x+90,y-12,t,9,{tengah:1})});y-=16}
+if(D.nota)tx(297,Math.max(20,y-22),D.nota,9,{tengah:1});
+const O=["<</Type/Catalog/Pages 2 0 R>>","<</Type/Pages/Kids[3 0 R]/Count 1>>",`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>${logo?"/XObject<</Im1 7 0 R>>":""}>>>>`,`<</Length ${o.length}>>stream\n${o}endstream`,
+...["Helvetica","Helvetica-Bold"].map(f=>`<</Type/Font/Subtype/Type1/BaseFont/${f}/Encoding/WinAnsiEncoding>>`)];
+if(logo){const j=atob(logo.url.split(",")[1]);O.push(`<</Type/XObject/Subtype/Image/Width ${logo.w}/Height ${logo.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>stream\n${j}\nendstream`)}
+let d="%PDF-1.4\n";const Xr=O.map((b,i)=>{const at=d.length;d+=`${i+1} 0 obj\n${b}\nendobj\n`;return at});const x=d.length;
+d+=`xref\n0 ${O.length+1}\n0000000000 65535 f \n${Xr.map(a=>String(a).padStart(10,"0")+" 00000 n \n").join("")}trailer\n<</Size ${O.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+return Uint8Array.from(d,c=>c.charCodeAt(0))}
+function binaXLSX(){const R=[],G=[];
+// gaya: 0 teks, 1 tajuk, 2 kanan, 3 kotak teks, 4 kotak nombor, 5 tengah
+const T=(v,s=0)=>({v,s}),N=(v,f,s=4)=>({v,s,f,n:1}),E=T(""),row=c=>R.push({c}),penuh=(v,s)=>{const i=row([T(v,s),E,E,E]);G.push(`A${i}:D${i}`)};
+penuh(D.syk,1);penuh(D.alamat,0);penuh(D.bayar,2);row([]);
+for(let i=0;i<D.info.length;i+=2){const a=D.info[i],b=D.info[i+1];row([T(a[0]),T(": "+a[1]),T(b?b[0]:""),T(b?": "+b[1]:"")])}row([]);
+row([T("EARNINGS DESCRIPTION",3),T("EARNINGS",3),T("DEDUCTIONS DESCRIPTION",3),T("DEDUCTIONS",3)]);const m=R.length+1;
+for(let i=0;i<Math.max(D.E.length,D.P.length,8);i++){const e=D.E[i],p=D.P[i];row([T(e?e[0]:"",3),e?N(e[1]):T("",3),T(p?p[0]:"",3),p?N(p[1]):T("",3)])}
+const z=R.length;row([T("Total Earnings",3),N(D.te,`SUM(B${m}:B${z})`),T("Total Deductions",3),N(D.td,`SUM(D${m}:D${z})`)]);row([]);
+const S2=D.S2,S1=[...D.S1,["",""],...D.bank];for(let i=0;i<Math.max(S1.length,S2.length);i++){const a=S1[i],b=S2[i];row([T(a?a[0]:""),T(a?a[1]:"",2),T(b?b[0]:""),T(b?b[1]:"",2)])}
+if(D.sign.length){row([]);row([]);row([T("______________________",5),E,T("______________________",5),E]);row([T(D.sign[0],5),E,T(D.sign[1],5),E])}
+if(D.nota){row([]);penuh(D.nota,5)}
+const sel=(c,ref)=>c.n?`<c r="${ref}" s="${c.s}">${c.f?`<f>${c.f}</f>`:""}<v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t>${esc(c.v)}</t></is></c>`;
+const ns="http://schemas.openxmlformats.org/",ct="application/vnd.openxmlformats-officedocument.",rns=ns+"officeDocument/2006/relationships";
+const rel=(t,to)=>`<Relationships xmlns="${ns}package/2006/relationships">${t.map((a,i)=>`<Relationship Id="rId${i+1}" Type="${rns}/${a}" Target="${to[i]}"/>`).join("")}</Relationships>`;
+const sheet=`<worksheet xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${rns}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><cols>${[30,22,30,18].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${R.map((r,i)=>`<row r="${i+1}">${r.c.map((c,k)=>sel(c,"ABCD"[k]+(i+1))).join("")}</row>`).join("")}</sheetData><mergeCells count="${G.length}">${G.map(x=>`<mergeCell ref="${x}"/>`).join("")}</mergeCells><pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0" footer="0"/><pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/>${logo?'<drawing r:id="rId1"/>':""}</worksheet>`;
+const font=(sz,x="")=>`<font>${x}<sz val="${sz}"/><name val="Arial"/></font>`;
+const X=[[0,0],[1,0],[0,0,0,"right"],[0,1],[0,1,4,"right"],[0,0,0,"center"]];
+const styles=`<styleSheet xmlns="${ns}spreadsheetml/2006/main"><fonts count="2">${font(10)}${font(13,"<b/>")}</fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${X.length}">${X.map(([f,b,nf=0,h])=>`<xf fontId="${f}" borderId="${b}" numFmtId="${nf}" applyFont="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"${h?` horizontal="${h}"`:""}/></xf>`).join("")}</cellXfs></styleSheet>`;
+const F=[["[Content_Types].xml",`<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/xl/workbook.xml" ContentType="${ct}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}spreadsheetml.styles+xml"/>${logo?`<Override PartName="/xl/drawings/drawing1.xml" ContentType="${ct}drawing+xml"/>`:""}</Types>`],
+["_rels/.rels",rel(["officeDocument"],["xl/workbook.xml"])],
+["xl/workbook.xml",`<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${rns}"><sheets><sheet name="Payslip" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+["xl/_rels/workbook.xml.rels",rel(["worksheet","styles"],["worksheets/sheet1.xml","styles.xml"])],
+["xl/styles.xml",styles],["xl/worksheets/sheet1.xml",sheet]];
+if(logo){const[w,h]=saizLogo(110,40),e=9525;F.push(["xl/worksheets/_rels/sheet1.xml.rels",rel(["drawing"],["../drawings/drawing1.xml"])],
+["xl/drawings/drawing1.xml",`<xdr:wsDr xmlns:xdr="${ns}drawingml/2006/spreadsheetDrawing" xmlns:a="${ns}drawingml/2006/main" xmlns:r="${rns}"><xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${w*e}" cy="${h*e}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`],
+["xl/drawings/_rels/drawing1.xml.rels",rel(["image"],["../media/logo.jpeg"])],["xl/media/logo.jpeg",Uint8Array.from(atob(logo.url.split(",")[1]),c=>c.charCodeAt(0))])}
+return zip(F)}
+const unduh=window.claude?.use?window.claude.use("downloads"):null;
+if(unduh)document.querySelector('[onclick="window.print()"]').hidden=true;
+async function muatTurun(data,jenis,sambungan){const nama=`payslip-${$("dari").value.slice(0,7)}-${$("nama").value}`.replace(/[^\w-]+/g,"-")+"."+sambungan,blob=new Blob([data],{type:jenis});
+if(unduh){try{const d=await unduh;if(!d)throw 0;await d.save({filename:nama,data:blob})}catch{$("status").textContent="Fail tidak disimpan. Cuba tekan butang sekali lagi."}return}
+const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+if(unduh)$("balik").hidden=true;
+const simpanPDF=()=>muatTurun(binaPDF(),"application/pdf","pdf");
+const simpanExcel=()=>muatTurun(binaXLSX(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","xlsx");
+const kunci=()=>val("ic")||val("nama");
+function senarai(){$("senarai").innerHTML='<option value="">-- Pilih --</option>'+Object.entries(baca("pekerja2",{})).map(([k,x])=>`<option value="${esc(k)}">${esc(x.v.nama||k)}</option>`).join("")}
+function simpan(){if(!kunci())return $("status").textContent="Isi nama atau No. K/P dulu.";const d=baca("pekerja2",{});
+d[kunci()]={v:Object.fromEntries(ids.filter($).map(k=>[k,$(k).value])),on:Object.fromEntries(ids.map(k=>[k,on(k)])),E:barisDari("E"),P:barisDari("P")};
+$("status").textContent=tulis("pekerja2",d)?"Disimpan.":"Tak dapat simpan pada pelayar ini.";senarai()}
+function muat(k){const x=baca("pekerja2",{})[k];if(!x)return;for(const i of ids){if($(i))$(i).value=x.v[i]??"";$("on_"+i).checked=x.on[i]??true}
+for(const j of["E","P"]){$("rows"+j).innerHTML="";x[j].forEach(r=>tambah(j,r.n,r.a,r.on))}lukis()}
+for(const k of ids)$("on_"+k).checked=true;
+tambah("E","BASIC PAY");tambah("E","ALLOWANCE");$("cara").value="BANK GIRO";
+$("form").addEventListener("input",lukis);senarai();lukis();
+</script></body></html>
