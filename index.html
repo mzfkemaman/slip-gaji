@@ -15,9 +15,11 @@ button{padding:10px 14px;margin:0 6px 10px 0;font-size:14px}
 table{width:100%;border-collapse:collapse;margin-top:18px}td,th{padding:3px 5px;vertical-align:top;overflow-wrap:anywhere;text-align:left}
 .info{table-layout:fixed}.j{border:1px solid #000}.j th{background:#ccc;border:1px solid #000;font-size:15px;font-weight:normal;text-align:center}
 .j td:last-child{border-left:1px solid #000;width:100px;text-align:right}.j .t td{padding-top:16px;text-align:right}.j .b td{font-weight:bold;font-size:15px}
+.ttd{display:flex;justify-content:space-between;margin-top:64px}.ttd span{width:40%;border-top:1px solid #000;padding-top:5px;text-align:center}
 @media print{@page{size:A4;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}main{padding:0;max-width:none}.np{display:none}#slip{padding:0}}
 </style></head><body><main>
 <div class="np">
+<p id="kevoucher" hidden><a href="voucher.html">Salary Voucher &rarr;</a></p>
 <fieldset style="display:block"><legend>Tampal maklumat di sini</legend>
 <textarea id="tampal" rows="8" placeholder="Tampal apa-apa susunan, contohnya:&#10;Nama Pekerja : ...  No K/P : ...&#10;Gaji Asas 1,800.00  Elaun 300"></textarea>
 <button onclick="isi()">Auto isi</button><div id="status"></div></fieldset>
@@ -33,12 +35,12 @@ table{width:100%;border-collapse:collapse;margin-top:18px}td,th{padding:3px 5px;
 const G={
 "Syarikat":[["syk","Nama syarikat"],["alamat","Alamat"],["tel","No. telefon"]],
 "Pekerja":[["nama","Nama pekerja"],["ic","No. K/P"],["jwt","Jawatan"],["bank","Nama bank"],["akaun","No. akaun"]],
-"Bayaran":[["bulan","Bulan","month"],["tarikh","Tarikh bayaran","date"],["cara","Cara bayaran"],["hari","Hari bekerja","number"],["cuti","Cuti tanpa gaji (hari)","number"]],
-"Pendapatan (RM)":[["asas","Gaji asas","number"],["insentif","Insentif","number"],["elaun","Elaun","number"],["komisen","Komisen","number"],["lainp","Pendapatan lain","number"],["ot","Lebih masa","number"]],
+"Bayaran":[["bulan","Bulan","month"],["tarikh","Tarikh bayaran","date"],["pt","Papar tarikh bayaran","checkbox"],["sg","Papar ruang tandatangan","checkbox"],["sn","Papar ayat system generated","checkbox"],["cara","Cara bayaran"],["pc","Papar cara bayaran","checkbox"],["hari","Hari bekerja","number"],["cuti","Cuti tanpa gaji (hari)","number"]],
+"Pendapatan (RM)":[["asas","Gaji asas","number"],["insentif","Insentif","number"],["elaun","Elaun","number"],["komisen","Komisen","number"],["lainp","Pendapatan lain","number"],["jam","Jam OT","number"],["kadar","Kadar OT sejam (RM)","number"],["ot","Jumlah OT (RM)","number"]],
 "Potongan (kosongkan jumlah = kira auto)":[["pk","Potong KWSP","checkbox"],["kwsp","KWSP (RM)","number"],["ps","Potong SOCSO","checkbox"],["socso","SOCSO (RM)","number"],["pe","Potong EIS","checkbox"],["eis","EIS (RM)","number"],["l24","Potong LINDUNG 24 Jam","checkbox"],["pcb","PCB (cukai)","number"],["pend","Pendahuluan","number"],["lain","Lain-lain","number"]]};
 const $=id=>document.getElementById(id);
 $("form").innerHTML=Object.entries(G).map(([t,f])=>`<fieldset><legend>${t}</legend>${f.map(([k,l,y="text"])=>y=="checkbox"?`<label><input id="${k}" type="checkbox">${l}</label>`:`<label>${l}<input id="${k}" type="${y}" ${y=="number"?'min="0" step="0.01" inputmode="decimal"':""}></label>`).join("")}</fieldset>`).join("");
-const ids=Object.values(G).flat().map(f=>f[0]),kotakTanda=["pk","ps","pe","l24"];
+const ids=Object.values(G).flat().map(f=>f[0]),kotakTanda=["pc","pt","sg","sn","pk","ps","pe","l24"];
 const baca=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
 const tulis=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
 const n=k=>Math.max(0,parseFloat($(k).value)||0);
@@ -68,40 +70,44 @@ let D;
 const BLNPENDEK={en:["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],bm:["Jan","Feb","Mac","Apr","Mei","Jun","Jul","Ogos","Sep","Okt","Nov","Dis"]};
 function lukis(){
 const b=$("bahasa").value,en=b=="en",T=(a,c)=>en?a:c,t=x=>$(x).value.trim();
+const ot=n("ot"),jam=n("jam"),kadar=n("kadar");
+const butirOT=[jam?`${jam} ${T("hrs","jam")}`:"",kadar?`RM ${rm(kadar)}/${T("hr","jam")}`:""].filter(Boolean).join(" x ");
+$("tarikh").disabled=!$("pt").checked;$("cara").disabled=!$("pc").checked;
 const h=n("hari")||26,cutiRM=bulat(Math.min(n("asas")/26*n("cuti"),n("asas")));
-const k=kira(n("asas")-cutiRM,n("insentif")+n("komisen")+n("lainp"),n("elaun"),n("ot"),$("l24").checked);
+const k=kira(n("asas")-cutiRM,n("insentif")+n("komisen")+n("lainp"),n("elaun"),ot,$("l24").checked);
 const pot=(tanda,id,auto)=>{$(id).placeholder="Auto: "+rm(auto);$(id).disabled=!$(tanda).checked;return !$(tanda).checked?0:$(id).value===""?auto:n(id)};
-const P=[[T("Basic Pay","Gaji asas"),n("asas")],[T("Incentive","Insentif"),n("insentif")],[T("Allowance","Elaun"),n("elaun")],[T("Overtime","Lebih masa"),n("ot")],[T("Commission","Komisen"),n("komisen")],[T("Other Income","Pendapatan lain"),n("lainp")]];
+const P=[[T("Basic Pay","Gaji asas"),n("asas")],[T("Incentive","Insentif"),n("insentif")],[T("Allowance","Elaun"),n("elaun")],[T("Overtime","Lebih masa")+(butirOT?` (${butirOT})`:""),ot],[T("Commission","Komisen"),n("komisen")],[T("Other Income","Pendapatan lain"),n("lainp")]];
 const Q=[["KWSP",pot("pk","kwsp",k.e)],["SOCSO",pot("ps","socso",k.s)],["EIS",pot("pe","eis",k.eis)]];
 if($("l24").checked)Q.push(["LINDUNG 24 Jam",k.l]);
 Q.push([T("Advance","Pendahuluan"),n("pend")]);
 for(const[l,v]of[["PCB",n("pcb")],[T("Unpaid Leave","Cuti tanpa gaji"),cutiRM],[T("Others","Lain-lain"),n("lain")]])if(v)Q.push([l,v]);
 const tgl=x=>{const[y,m,d]=x.split("-");return d?`${d} ${BLNPENDEK[b][m-1]} ${y}`:""},[th,bl]=$("bulan").value.split("-");
-const kiri=[[T("NRIC No.","No. K/P"),t("ic")],[T("Pay Month","Bulan gaji"),bl?BLNPENDEK[b][bl-1]+" "+th:""],[T("Worked Days","Hari bekerja"),t("hari")],[T("Payment","Bayaran"),t("cara")]];
-const kanan=[[T("Employee Name","Nama pekerja"),t("nama")],[T("Pay Date","Tarikh bayaran"),tgl(t("tarikh"))],[T("Designation","Jawatan"),t("jwt")],[T("Bank Name","Nama bank"),t("bank")]];
+const kiri=[[T("NRIC No.","No. K/P"),t("ic")],[T("Pay Month","Bulan gaji"),bl?BLNPENDEK[b][bl-1]+" "+th:""],[T("Worked Days","Hari bekerja"),t("hari")],...($("pc").checked?[[T("Payment","Bayaran"),t("cara")]]:[])];
+const kanan=[[T("Employee Name","Nama pekerja"),t("nama")],...($("pt").checked?[[T("Pay Date","Tarikh bayaran"),tgl(t("tarikh"))]]:[]),[T("Designation","Jawatan"),t("jwt")],[T("Bank Name","Nama bank"),t("bank")]];
 if(t("akaun"))kanan.push([T("Account No.","No. akaun"),t("akaun")]);
 const jum=A=>bulat(A.reduce((a,x)=>a+x[1],0));
 D={tajuk:T("PAYSLIP","SLIP GAJI"),syk:t("syk"),alamat:t("alamat"),tel:t("tel")?"Tel: "+t("tel"):"",kiri,kanan,P,Q,jp:jum(P),jq:jum(Q),
 pend:T("Earnings","Pendapatan"),potg:T("Deductions","Potongan"),amaun:T("Amount (RM)","Jumlah (RM)"),jpl:T("Total Earnings","Jumlah pendapatan"),jql:T("Total Deductions","Jumlah potongan"),netl:T("Net Pay","Gaji bersih"),
+tm:T("Employer Signature","Tandatangan majikan"),tp:T("Employee Signature","Tandatangan pekerja"),
 nota:T("This is system generated payslip","Slip gaji ini dijana oleh sistem")};
 D.net=bulat(D.jp-D.jq);
 const jad=(tajuk,A,jl,j,akhir="")=>`<table class="j"><tr><th>${tajuk}</th><th>${D.amaun}</th></tr>${A.map(x=>`<tr><td>${x[0]}</td><td>${rm(x[1])}</td></tr>`).join("")}<tr class="t"><td>${jl}</td><td>${rm(j)}</td></tr>${akhir}</table>`;
 const baris=Math.max(kiri.length,kanan.length),sel=x=>x?`<td>${x[0]}</td><td>: ${esc(x[1]||"-")}</td>`:"<td></td><td></td>";
 $("slip").innerHTML=`${logo?`<img src="${logo.url}" alt="Logo">`:""}<div class="mid"><h1>${D.tajuk}</h1><h2>${esc(D.syk)}</h2>${esc(D.alamat)}${D.tel?"<br>"+esc(D.tel):""}</div>
 <table class="info"><colgroup><col style="width:17%"><col style="width:28%"><col style="width:19%"><col style="width:36%"></colgroup>${[...Array(baris)].map((_,i)=>`<tr>${sel(kiri[i])}${sel(kanan[i])}</tr>`).join("")}</table>
-${jad(D.pend,P,D.jpl,D.jp)}${jad(D.potg,Q,D.jql,D.jq,`<tr class="t b"><td>${D.netl}</td><td>${rm(D.net)}</td></tr>`)}<p class="mid">${D.nota}</p>`}
+${jad(D.pend,P,D.jpl,D.jp)}${jad(D.potg,Q,D.jql,D.jq,`<tr class="t b"><td>${D.netl}</td><td>${rm(D.net)}</td></tr>`)}${$("sg").checked?`<div class="ttd"><span>${D.tm}</span><span>${D.tp}</span></div>`:""}${$("sn").checked?`<p class="mid">${D.nota}</p>`:""}`}
 
 // kesan maklumat walaupun susunan bercampur
 const A={syk:"company name|nama syarikat|nama majikan|syarikat|majikan|company|employer",alamat:"alamat syarikat|company address|alamat|address",tel:"no telefon|no tel|nombor telefon|phone number|phone no|phone|telefon|tel",
 nama:"employee name|nama pekerja|nama penuh|nama|name",ic:"nric no|nric|ic no|no ic|no kp|no k/p|no kad pengenalan|kad pengenalan|ic",jwt:"designation|jawatan|position",bank:"bank name|nama bank|bank",akaun:"account number|account no|no akaun bank|no akaun|akaun",
 bulan:"pay month|bulan gaji|bulan|month",tarikh:"pay date|tarikh bayaran|tarikh",cara:"payment method|cara bayaran|payment",hari:"worked days|working days|hari bekerja",cuti:"cuti tanpa gaji|unpaid leave",
-asas:"basic salary|basic pay|gaji asas|gaji pokok|basic",insentif:"incentive|insentif",elaun:"allowance|elaun",ot:"overtime|lebih masa|ot",komisen:"commission|komisen|komisyen",lainp:"pendapatan lain-lain|pendapatan lain|other income|other earnings",kwsp:"kwsp|epf",socso:"socso|perkeso",eis:"eis|sip",pcb:"pcb",pend:"salary advance|advance|pendahuluan",lain:"lain-lain|others",
+asas:"basic salary|basic pay|gaji asas|gaji pokok|basic",insentif:"incentive|insentif",elaun:"allowance|elaun",ot:"overtime|lebih masa|ot",jam:"overtime hours|ot hours|jam ot|jam lebih masa",kadar:"overtime rate|ot rate|kadar ot sejam|kadar ot|kadar sejam",komisen:"commission|komisen|komisyen",lainp:"pendapatan lain-lain|pendapatan lain|other income|other earnings",kwsp:"kwsp|epf",socso:"socso|perkeso",eis:"eis|sip",pcb:"pcb",pend:"salary advance|advance|pendahuluan",lain:"lain-lain|others",
 _:"total earnings|total deductions|net pay|gaji bersih|jumlah pendapatan|jumlah potongan|jumlah|total|earnings|deductions|pendapatan|potongan|amount|payslip|slip gaji|no kwsp|no ahli kwsp|epf no|no pekerja|employee no|jabatan|department|no cukai|tax no|this is"};
 const KUNCI={};for(const k in A)for(const a of A[k].split("|"))KUNCI[a.replace(/[^a-z]/g,"")]=k;
 const RE=new RegExp("(?<![a-z])("+Object.values(A).join("|").split("|").sort((a,b)=>b.length-a.length).map(a=>a.replace(/[-\/]/g,"[-/ ]?").replace(/ /g,"[ .]*")).join("|")+")(?![a-z])","gi");
 const BLN={jan:1,feb:2,mac:3,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,ogo:8,aug:8,sep:9,okt:10,oct:10,nov:11,dis:12,dec:12};
 const NAMABLN="(jan|feb|mac|mar|apr|mei|may|jun|jul|ogo|aug|sep|okt|oct|nov|dis|dec)[a-z]*";
-const dua=x=>String(x).padStart(2,"0"),NOM=["asas","insentif","elaun","komisen","lainp","ot","kwsp","socso","eis","pcb","pend","lain","hari","cuti"];
+const dua=x=>String(x).padStart(2,"0"),NOM=["jam","kadar","asas","insentif","elaun","komisen","lainp","jam","kadar","ot","kwsp","socso","eis","pcb","pend","lain","hari","cuti"];
 function tukar(k,t){
 if(NOM.includes(k)){const m=t.match(/^\(?\s*(?:rm)?\s*\)?\s*[:=\-]?\s*(?:rm)?\s*(\d[\d,]*(?:\.\d+)?)/i);return m?m[1].replace(/,/g,""):null}
 if(k=="bulan"){let m=t.match(new RegExp(NAMABLN+"[\\s\\-/]*(\\d{4})","i"));if(m)return m[2]+"-"+dua(BLN[m[1].toLowerCase()]);
@@ -157,7 +163,8 @@ for(const x of A){tx(45,y,x[0]);tx(550,y,rm(x[1]),10,{kanan:1});y-=15}
 y-=20;tx(470,y,jl,10,{kanan:1});tx(550,y,rm(j),10,{kanan:1});if(net){y-=24;tx(470,y,D.netl,11,{b:1,kanan:1});tx(550,y,rm(D.net),14,{b:1,kanan:1})}
 const bawah=y-9;o+=`0 0 0 RG 0.7 w 40 ${bawah} 515 ${atas-bawah} re S\n`;garis(475,atas,475,bawah);garis(40,atas-T,555,atas-T);y=bawah-18};
 jad(D.pend,D.P,D.jpl,D.jp);jad(D.potg,D.Q,D.jql,D.jq,1);
-tx(297,Math.max(30,y-40),D.nota,11,{tengah:1});
+const ty=Math.max(70,y-55);if($("sg").checked){garis(40,ty,220,ty);garis(375,ty,555,ty);tx(130,ty-14,D.tm,10,{tengah:1});tx(465,ty-14,D.tp,10,{tengah:1});}
+if($("sn").checked)tx(297,Math.max(30,$("sg").checked?ty-45:y-40),D.nota,11,{tengah:1});
 const O=["<</Type/Catalog/Pages 2 0 R>>","<</Type/Pages/Kids[3 0 R]/Count 1>>",`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>${logo?"/XObject<</Im1 7 0 R>>":""}>>>>`,`<</Length ${o.length}>>stream\n${o}endstream`,
 ...["Times-Roman","Times-Bold"].map(f=>`<</Type/Font/Subtype/Type1/BaseFont/${f}/Encoding/WinAnsiEncoding>>`)];
 if(logo){const j=atob(logo.url.split(",")[1]);O.push(`<</Type/XObject/Subtype/Image/Width ${logo.w}/Height ${logo.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>stream\n${j}\nendstream`)}
@@ -183,7 +190,8 @@ for(const x of A){const i=baris([T(x[0],6),T("",6),T("",6),N(x[1])]);gabung("A"+
 const jumlah=(l,v,f)=>{const i=baris([T(l,8),T("",8),T("",8),N(v,9,f)],22);gabung("A"+i,"C"+i);return i};
 let[a,b]=jad(D.pend,D.P);const jp=jumlah(D.jpl,D.jp,`SUM(D${a}:D${b})`);
 [a,b]=jad(D.potg,D.Q);const jq=jumlah(D.jql,D.jq,`SUM(D${a}:D${b})`);jumlah(D.netl,D.net,`D${jp}-D${jq}`);
-baris([]);penuh(D.nota,3);
+if($("sg").checked){baris([]);baris([],45);const s1=baris([T("_______________________",3),E,E,T("_______________________",3)]);const s2=baris([T(D.tm,3),E,E,T(D.tp,3)]);gabung("A"+s1,"B"+s1);gabung("A"+s2,"B"+s2);}
+if($("sn").checked){baris([]);penuh(D.nota,3);}
 const sel=(c,ref)=>c.n?`<c r="${ref}" s="${c.s}">${c.f?`<f>${c.f}</f>`:""}<v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t>${esc(c.v)}</t></is></c>`;
 const ns="http://schemas.openxmlformats.org/",ct="application/vnd.openxmlformats-officedocument.",rns=ns+"officeDocument/2006/relationships";
 const rel=(t,to)=>`<Relationships xmlns="${ns}package/2006/relationships">${t.map((a,i)=>`<Relationship Id="rId${i+1}" Type="${rns}/${a}" Target="${to[i]}"/>`).join("")}</Relationships>`;
@@ -212,13 +220,14 @@ const simpanPDF=()=>muatTurun(binaPDF(),"application/pdf","pdf");
 const simpanExcel=()=>muatTurun(binaXLSX(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","xlsx");
 
 
+$("kevoucher").hidden=!!unduh;
 const kunci=()=>$("ic").value.trim()||$("nama").value.trim();
 function senarai(){const d=baca("pekerja",{});$("senarai").innerHTML='<option value="">-- Pilih --</option>'+Object.entries(d).map(([k,x])=>`<option value="${esc(k)}">${esc(x.nama||k)}</option>`).join("")}
 function simpan(){if(!kunci())return $("status").textContent="Isi nama atau No. K/P dulu.";const d=baca("pekerja",{});d[kunci()]=Object.fromEntries(ids.map(i=>[i,kotakTanda.includes(i)?$(i).checked:$(i).value]));
 $("status").textContent=tulis("pekerja",d)?"Disimpan.":"Tak dapat simpan pada pelayar ini.";senarai()}
 function muat(k){const x=baca("pekerja",{})[k];if(!x)return;ids.forEach(i=>kotakTanda.includes(i)?$(i).checked=x[i]??i!="l24":$(i).value=x[i]??"");lukis()}
 $("form").addEventListener("input",lukis);
-$("cara").value="Online Transfer";$("hari").value=26;$("bulan").value=new Date().toISOString().slice(0,7);$("pk").checked=$("ps").checked=$("pe").checked=true;
+$("cara").value="Online Transfer";$("hari").value=26;$("bulan").value=new Date().toISOString().slice(0,7);$("pc").checked=$("sg").checked=$("sn").checked=$("pt").checked=$("pk").checked=$("ps").checked=$("pe").checked=true;
 senarai();lukis();
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js");
 </script></body></html>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Salary Voucher</title>
+<link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#55585c"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px Arial,sans-serif;background:#eee;color:#111}
+main{max-width:794px;margin:auto;padding:12px}
+fieldset{background:#fff;border:1px solid #ccc;border-radius:8px;margin:0 0 10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+legend{font-weight:bold}label{font-size:12px;display:block}
+input,select,textarea{width:100%;padding:8px;font-size:16px;margin-top:2px}input[type=checkbox]{width:auto;margin-right:6px}
+button{padding:10px 14px;margin:0 6px 10px 0;font-size:14px}
+#slip{background:#fff;padding:32px 24px;font:13px "Times New Roman",serif}
+.mid{text-align:center}h1{font-size:20px;margin:6px 0 16px}h2{font-size:19px;margin:0 0 6px}
+#slip img{display:block;margin:0 auto 8px;max-height:70px;max-width:220px}
+table{width:100%;border-collapse:collapse;margin-top:18px}td,th{padding:3px 5px;vertical-align:top;overflow-wrap:anywhere;text-align:left}
+.info{table-layout:fixed}.j{border:1px solid #000}.j th{background:#ccc;border:1px solid #000;font-size:15px;font-weight:normal;text-align:center}
+.j td:last-child{border-left:1px solid #000;width:100px;text-align:right}.j .t td{padding-top:16px;text-align:right}.j .b td{font-weight:bold;font-size:15px}
+.ttd{display:flex;justify-content:space-between;margin-top:64px}.ttd span{width:40%;border-top:1px solid #000;padding-top:5px;text-align:center}
+@media print{@page{size:A4;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}main{padding:0;max-width:none}.np{display:none}#slip{padding:0}}
+.j td:last-child{width:120px}.ttd span{width:28%}.word{margin-top:10px}
+</style></head><body><main>
+<div class="np">
+<p id="balik"><a href="index.html">&larr; Slip Gaji</a></p>
+<fieldset style="display:block"><legend>Tampal maklumat di sini</legend><textarea id="tampal" rows="6"></textarea><button onclick="isi()">Auto isi</button><div id="status"></div></fieldset>
+<fieldset><legend>Logo syarikat</legend><label>Muat naik logo<input type="file" id="fail" accept="image/*" onchange="pilihLogo(this)"></label><div><button onclick="buangLogo()">Buang logo</button></div></fieldset>
+<fieldset><legend>Bahasa / Language</legend><select id="bahasa" onchange="lukis()"><option value="en">English</option><option value="bm">Bahasa Melayu</option></select></fieldset>
+<fieldset><legend>Pekerja disimpan (dari Slip Gaji)</legend><select id="senarai" onchange="muat(this.value)"></select></fieldset>
+<div id="form"></div>
+<button onclick="simpanPDF()">Simpan PDF</button><button onclick="simpanExcel()">Simpan Excel</button><button onclick="window.print()">Cetak</button>
+</div>
+<div id="slip"></div>
+</main>
+<script>
+const G={
+"Syarikat":[["syk","Nama syarikat"],["alamat","Alamat"],["tel","No. telefon"]],
+"Baucar":[["no","No. baucar"],["tarikh","Tarikh","date"],["bulan","Gaji bulan","month"],["cara","Cara bayaran"],["ruj","No. cek / rujukan"]],
+"Penerima":[["nama","Nama pekerja"],["ic","No. K/P"],["bank","Nama bank"],["akaun","No. akaun"]],
+"Butiran bayaran (RM)":[["asas","Amaun gaji","number"],["k1","Butiran tambahan 1"],["a1","Amaun 1","number"],["k2","Butiran tambahan 2"],["a2","Amaun 2","number"],["k3","Potongan (butiran)"],["a3","Amaun potongan","number"]],
+"Pilihan":[["sg","Papar ruang tandatangan","checkbox"],["sn","Papar ayat system generated","checkbox"]]};
+const $=id=>document.getElementById(id);
+$("form").innerHTML=Object.entries(G).map(([t,f])=>`<fieldset><legend>${t}</legend>${f.map(([k,l,y="text"])=>y=="checkbox"?`<label><input id="${k}" type="checkbox" checked>${l}</label>`:`<label>${l}<input id="${k}" type="${y}" ${y=="number"?'step="0.01" inputmode="decimal"':""}></label>`).join("")}</fieldset>`).join("");
+const ids=Object.values(G).flat().map(f=>f[0]);
+const baca=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
+const tulis=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const n=k=>Math.max(0,parseFloat($(k).value)||0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const rm=x=>x.toLocaleString("en-MY",{minimumFractionDigits:2,maximumFractionDigits:2});
+const bulat=x=>Math.round(x*100)/100;
+const ratus=x=>{const s=["","Satu","Dua","Tiga","Empat","Lima","Enam","Tujuh","Lapan","Sembilan","Sepuluh","Sebelas"];
+if(x<12)return s[x];if(x<20)return s[x-10]+" Belas";if(x<100)return (s[Math.floor(x/10)]+" Puluh "+s[x%10]).trim();
+if(x<1000)return ((x<200?"Seratus":s[Math.floor(x/100)]+" Ratus")+" "+ratus(x%100)).trim();
+if(x<1e6)return ((x<2000?"Seribu":ratus(Math.floor(x/1000))+" Ribu")+" "+ratus(x%1000)).trim();
+return (ratus(Math.floor(x/1e6))+" Juta "+ratus(x%1e6)).trim()};
+function perkataan(a){const c=Math.round(a*100),r=Math.floor(c/100),s=c%100;return"Ringgit Malaysia "+(ratus(r)||"Kosong")+(s?" dan Sen "+ratus(s):"")+" Sahaja"}
+const satu=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"],puluh=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+const words=x=>x<20?satu[x]:x<100?(puluh[Math.floor(x/10)]+" "+satu[x%10]).trim():x<1000?(satu[Math.floor(x/100)]+" Hundred "+words(x%100)).trim():x<1e6?(words(Math.floor(x/1000))+" Thousand "+words(x%1000)).trim():(words(Math.floor(x/1e6))+" Million "+words(x%1e6)).trim();
+function amaran(a){const c=Math.round(a*100),s=c%100;return"Ringgit Malaysia "+(words(Math.floor(c/100))||"Zero")+(s?" and "+words(s)+" Sen":"")+" Only"}
+let D;
+// logo: ditukar ke JPEG supaya boleh masuk PDF dan Excel
+let logo=baca("logo",null);
+function pilihLogo(el){const f=el.files[0];if(!f)return;const u=URL.createObjectURL(f),im=new Image;
+im.onload=()=>{const r=Math.min(1,600/Math.max(im.width||600,im.height||600)),c=document.createElement("canvas");c.width=Math.max(1,Math.round((im.width||600)*r));c.height=Math.max(1,Math.round((im.height||600)*r));
+const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+logo={url:c.toDataURL("image/jpeg",.92),w:c.width,h:c.height};tulis("logo",logo);lukis()};
+im.onerror=()=>$("status").textContent="Fail logo tidak dapat dibaca. Cuba PNG atau JPG.";im.src=u}
+function buangLogo(){logo=null;tulis("logo",null);$("fail").value="";lukis()}
+const saizLogo=(mw,mh)=>{const r=Math.min(mw/logo.w,mh/logo.h);return[Math.round(logo.w*r),Math.round(logo.h*r)]};
+
+
+const BLNP={en:["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],bm:["Jan","Feb","Mac","Apr","Mei","Jun","Jul","Ogos","Sep","Okt","Nov","Dis"]};
+function lukis(){
+const b=$("bahasa").value,en=b=="en",T=(a,c)=>en?a:c,t=x=>$(x).value.trim();
+const[th,bl]=t("bulan").split("-"),[y,m,d]=t("tarikh").split("-");
+const R=[[T("Salary","Gaji")+(bl?` ${BLNP[b][bl-1]} ${th}`:""),n("asas")]];
+for(const i of[1,2])if(t("k"+i)||n("a"+i))R.push([t("k"+i)||T("Others","Lain-lain"),n("a"+i)]);
+if(t("k3")||n("a3"))R.push([T("Less: ","Tolak: ")+(t("k3")||T("Deduction","Potongan")),-n("a3")]);
+const jum=bulat(R.reduce((a,x)=>a+x[1],0));
+D={tajuk:T("SALARY VOUCHER","BAUCAR GAJI"),syk:t("syk"),alamat:t("alamat"),tel:t("tel")?"Tel: "+t("tel"):"",R,jum,
+kiri:[[T("Paid To","Dibayar kepada"),t("nama")],[T("NRIC No.","No. K/P"),t("ic")],[T("Bank Name","Nama bank"),t("bank")],[T("Account No.","No. akaun"),t("akaun")]],
+kanan:[[T("Voucher No.","No. baucar"),t("no")],[T("Date","Tarikh"),d?`${d} ${BLNP[b][m-1]} ${y}`:""],[T("Payment","Bayaran"),t("cara")],[T("Cheque/Ref No.","No. cek/ruj."),t("ruj")]],
+butiran:T("Particulars","Butiran"),amaun:T("Amount (RM)","Amaun (RM)"),jl:T("Total","Jumlah"),
+kata:jum<0?"-":en?amaran(jum):perkataan(jum),
+sign:$("sg").checked?[T("Prepared By","Disediakan oleh"),T("Approved By","Diluluskan oleh"),T("Received By","Diterima oleh")]:[],
+nota:$("sn").checked?T("This is system generated voucher","Baucar ini dijana oleh sistem"):""};
+const sel=x=>`<td>${x[0]}</td><td>: ${esc(x[1]||"-")}</td>`;
+$("slip").innerHTML=`${logo?`<img src="${logo.url}" alt="Logo">`:""}<div class="mid"><h2>${esc(D.syk)}</h2>${esc(D.alamat)}${D.tel?"<br>"+esc(D.tel):""}<h1>${D.tajuk}</h1></div>
+<table class="info"><colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup>${D.kiri.map((x,i)=>`<tr>${sel(x)}${sel(D.kanan[i])}</tr>`).join("")}</table>
+<table class="j"><tr><th>${D.butiran}</th><th>${D.amaun}</th></tr>${R.map(x=>`<tr><td>${esc(x[0])}</td><td>${rm(x[1])}</td></tr>`).join("")}<tr class="t b"><td>${D.jl}</td><td>${rm(jum)}</td></tr></table>
+<p class="word"><i>${D.kata}</i></p>${D.sign.length?`<div class="ttd">${D.sign.map(x=>`<span>${x}</span>`).join("")}</div>`:""}${D.nota?`<p class="mid">${D.nota}</p>`:""}`}
+function isi(){const x=$("tampal").value,H=hurai(x),m=x.match(/(?:net pay|gaji bersih|amount|amaun|jumlah)\D{0,12}?([\d,]+\.\d\d)/i);
+if(m)H.asas=m[1].replace(/,/g,"");const K=Object.keys(H).filter(k=>ids.includes(k));if(!K.length)return $("status").textContent="Tiada maklumat dikesan.";
+for(const k of["nama","ic","bank","akaun","asas","k1","a1","k2","a2","k3","a3","ruj"])$(k).value="";K.forEach(k=>$(k).value=H[k]);lukis();$("status").textContent=K.length+" kotak diisi. Sila semak."}
+// kesan maklumat walaupun susunan bercampur
+const A={syk:"company name|nama syarikat|nama majikan|syarikat|majikan|company|employer",alamat:"alamat syarikat|company address|alamat|address",tel:"no telefon|no tel|nombor telefon|phone number|phone no|phone|telefon|tel",
+nama:"employee name|nama pekerja|nama penuh|nama|name",ic:"nric no|nric|ic no|no ic|no kp|no k/p|no kad pengenalan|kad pengenalan|ic",jwt:"designation|jawatan|position",bank:"bank name|nama bank|bank",akaun:"account number|account no|no akaun bank|no akaun|akaun",
+bulan:"pay month|bulan gaji|bulan|month",tarikh:"pay date|tarikh bayaran|tarikh",cara:"payment method|cara bayaran|payment",hari:"worked days|working days|hari bekerja",cuti:"cuti tanpa gaji|unpaid leave",
+asas:"basic salary|basic pay|gaji asas|gaji pokok|basic",insentif:"incentive|insentif",elaun:"allowance|elaun",ot:"overtime|lebih masa|ot",jam:"overtime hours|ot hours|jam ot|jam lebih masa",kadar:"overtime rate|ot rate|kadar ot sejam|kadar ot|kadar sejam",komisen:"commission|komisen|komisyen",lainp:"pendapatan lain-lain|pendapatan lain|other income|other earnings",kwsp:"kwsp|epf",socso:"socso|perkeso",eis:"eis|sip",pcb:"pcb",pend:"salary advance|advance|pendahuluan",lain:"lain-lain|others",
+_:"total earnings|total deductions|net pay|gaji bersih|jumlah pendapatan|jumlah potongan|jumlah|total|earnings|deductions|pendapatan|potongan|amount|payslip|slip gaji|no kwsp|no ahli kwsp|epf no|no pekerja|employee no|jabatan|department|no cukai|tax no|this is"};
+const KUNCI={};for(const k in A)for(const a of A[k].split("|"))KUNCI[a.replace(/[^a-z]/g,"")]=k;
+const RE=new RegExp("(?<![a-z])("+Object.values(A).join("|").split("|").sort((a,b)=>b.length-a.length).map(a=>a.replace(/[-\/]/g,"[-/ ]?").replace(/ /g,"[ .]*")).join("|")+")(?![a-z])","gi");
+const BLN={jan:1,feb:2,mac:3,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,ogo:8,aug:8,sep:9,okt:10,oct:10,nov:11,dis:12,dec:12};
+const NAMABLN="(jan|feb|mac|mar|apr|mei|may|jun|jul|ogo|aug|sep|okt|oct|nov|dis|dec)[a-z]*";
+const dua=x=>String(x).padStart(2,"0"),NOM=["jam","kadar","asas","insentif","elaun","komisen","lainp","jam","kadar","ot","kwsp","socso","eis","pcb","pend","lain","hari","cuti"];
+function tukar(k,t){
+if(NOM.includes(k)){const m=t.match(/^\(?\s*(?:rm)?\s*\)?\s*[:=\-]?\s*(?:rm)?\s*(\d[\d,]*(?:\.\d+)?)/i);return m?m[1].replace(/,/g,""):null}
+if(k=="bulan"){let m=t.match(new RegExp(NAMABLN+"[\\s\\-/]*(\\d{4})","i"));if(m)return m[2]+"-"+dua(BLN[m[1].toLowerCase()]);
+m=t.match(/^(0?[1-9]|1[0-2])[\/-](\d{4})/);return m?m[2]+"-"+dua(m[1]):null}
+if(k=="tarikh"){let m=t.match(new RegExp("(\\d{1,2})[\\s\\-/]*"+NAMABLN+"[\\s\\-/]*(\\d{4})","i"));if(m)return m[3]+"-"+dua(BLN[m[2].toLowerCase()])+"-"+dua(m[1]);
+m=t.match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/);return m?m[3]+"-"+dua(m[2])+"-"+dua(m[1]):null}
+if(k=="ic"){const m=t.match(/\d{6}[- ]?\d{2}[- ]?\d{4}/);return m?m[0]:null}
+if(k=="tel"){const m=t.match(/\+?\d[\d\- ]{7,14}\d/);return m?m[0]:null}
+return t||null}
+function hurai(teks){const x=teks.replace(/\r/g,"").replace(/[\t\u00a0]+/g,"  "),M=[...x.matchAll(RE)].filter(m=>{
+const k=KUNCI[m[1].toLowerCase().replace(/[^a-z]/g,"")],sebelum=x.slice(0,m.index).split("\n").pop(),selepas=x.slice(m.index+m[0].length);
+// label dikira hanya di awal baris, selepas jarak lebar, atau diikuti ':' / nombor
+if(k=="syk"&&!/^[ .]*([:=]|\n|$)/.test(selepas))return false;
+return /^\s*$|\s{2,}$|[,;|]\s*$/.test(sebelum)||/^[ .]*[:=]/.test(selepas)||(NOM.includes(k)&&/^\s*(rm)?\s*\d/i.test(selepas))||(k=="_"&&/\d\s*$/.test(sebelum))});
+const hasil={};
+M.forEach((m,i)=>{const k=KUNCI[m[1].toLowerCase().replace(/[^a-z]/g,"")];if(!k||k=="_"||hasil[k])return;
+const seg=x.slice(m.index+m[0].length,i+1<M.length?M[i+1].index:x.length).replace(/^[ .]*[:=\-]?\s*/,"");
+let v=seg.split(/\n|\s{3,}/)[0].trim();
+if(k=="alamat")v=seg.split(/\n\s*\n/)[0].split("\n").map(s=>s.trim().replace(/,$/,"")).filter(Boolean).join(", ");
+const r=tukar(k,v.replace(/[,;|]+$/,""));if(r&&r!="-")hasil[k]=r});
+// tanpa label: cari ikut bentuk
+const baris=x.split(/\n|\s{3,}/).map(s=>s.trim()).filter(Boolean),cari=(k,re)=>{if(hasil[k])return;const l=baris.find(s=>re.test(s));if(l)hasil[k]=l.replace(/^.*?:\s*/,"")};
+const ic=x.match(/(?<!\d)\d{6}-\d{2}-\d{4}(?!\d)/);if(ic&&!hasil.ic)hasil.ic=ic[0];
+cari("nama",/\s(bin|binti|bt|a\/l|a\/p)\s/i);cari("syk",/(sdn\.?\s*bhd|berhad$|enterprise|trading|warehouse|resources|holdings)(?!.*(bank|jalan))/i);
+cari("bank",/^(maybank|cimb|public bank|rhb|bsn|bank |hong leong|ambank|affin|alliance|agrobank)/i);
+if(!hasil.alamat){const i=baris.findIndex(s=>/(?<![\d-])\d{5}\s+[A-Za-z]/.test(s));if(i>=0){let a=i;while(a>0&&/jalan|lorong|taman|unit|lot |kampung|bandar|^no\.? ?\d/i.test(baris[a-1]))a--;hasil.alamat=baris.slice(a,i+1).map(s=>s.replace(/,$/,"")).join(", ")}}
+if(!hasil.bulan){const m=baris.find(s=>new RegExp("^"+NAMABLN+"\\s+\\d{4}$","i").test(s));if(m)hasil.bulan=tukar("bulan",m)}
+return hasil}
+function lipat(t,z,f,maks){const c=document.createElement("canvas").getContext("2d");c.font=`${f} ${z}px "Times New Roman",serif`;const out=[""];
+for(const w of String(t).split(" ")){const c2=(out.at(-1)+" "+w).trim();if(c.measureText(c2).width>maks&&out.at(-1))out.push(w);else out[out.length-1]=c2}return out}
+function zip(F){const T=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+const crc=b=>{let c=~0;for(const x of b)c=T[(c^x)&255]^(c>>>8);return(~c)>>>0},le=(v,n)=>[...Array(n)].map((_,i)=>(v>>>(8*i))&255),E=new TextEncoder,out=[],cd=[];let at=0;
+for(const[nama,isiF]of F){const N=E.encode(nama),D=typeof isiF=="string"?E.encode(isiF):isiF,m=[...le(20,2),...le(0,2),...le(0,2),...le(0,2),...le(33,2),...le(crc(D),4),...le(D.length,4),...le(D.length,4),...le(N.length,2),0,0];
+out.push(new Uint8Array([80,75,3,4,...m]),N,D);cd.push(new Uint8Array([80,75,1,2,20,0,...m,0,0,0,0,0,0,0,0,0,0,...le(at,4)]),N);at+=30+N.length+D.length}
+const size=cd.reduce((a,b)=>a+b.length,0),end=new Uint8Array([80,75,5,6,0,0,0,0,...le(F.length,2),...le(F.length,2),...le(size,4),...le(at,4),0,0]);
+const all=[...out,...cd,end],u=new Uint8Array(all.reduce((a,b)=>a+b.length,0));let q=0;for(const a of all){u.set(a,q);q+=a.length}return u}
+
+
+function binaPDF(){let o="",y=800;const c=document.createElement("canvas").getContext("2d");
+const tx=(x,yy,t,z=10,{b,tengah,kanan}={})=>{t=String(t).replace(/[^\x20-\x7e\xa0-\xff]/g,"?");c.font=`${b?"bold ":""}${z}px "Times New Roman",serif`;const w=c.measureText(t).width;
+if(tengah)x-=w/2;if(kanan)x-=w;o+=`0 0 0 rg BT /F${b?2:1} ${z} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${t.replace(/[\\()]/g,"\\$&")}) Tj ET\n`};
+const garis=(a,b,d,e)=>o+=`0 0 0 RG 0.7 w ${a} ${b} m ${d} ${e} l S\n`;
+if(logo){const[w,h]=saizLogo(180,70);o+=`q ${w} 0 0 ${h} ${(595-w)/2} ${815-h} cm /Im1 Do Q\n`;y=795-h}
+for(const l of lipat(D.syk,15,"bold",500)){tx(297,y,l,15,{b:1,tengah:1});y-=17}
+for(const l of[...lipat(D.alamat,10,"",360),D.tel])if(l){tx(297,y,l,10,{tengah:1});y-=13}
+y-=18;tx(297,y,D.tajuk,14,{b:1,tengah:1});y-=30;
+D.kiri.forEach((a,i)=>{let t=1;for(const[p,x,w]of[[a,40,165],[D.kanan[i],310,150]]){tx(x,y,p[0]);tx(x+85,y,":");const L=lipat(p[1]||"-",10,"",w);L.forEach((l,j)=>tx(x+92,y-j*12,l));t=Math.max(t,L.length)}y-=t*12+4});
+y-=10;const atas=y;o+=`0.8 0.8 0.8 rg 40 ${atas-26} 515 26 re f\n`;tx(257,atas-17,D.butiran,12,{tengah:1});tx(515,atas-17,D.amaun,10,{tengah:1});y=atas-43;
+for(const x of D.R){const L=lipat(x[0],10,"",420);L.forEach((l,j)=>tx(45,y-j*12,l));tx(550,y,rm(x[1]),10,{kanan:1});y-=L.length*12+5}
+y-=30;tx(470,y,D.jl,11,{b:1,kanan:1});tx(550,y,rm(D.jum),13,{b:1,kanan:1});const bawah=y-10;
+o+=`0 0 0 RG 0.7 w 40 ${bawah} 515 ${atas-bawah} re S\n`;garis(475,atas,475,bawah);garis(40,atas-26,555,atas-26);y=bawah-18;
+for(const l of lipat(D.kata,10,"",500)){tx(40,y,l);y-=13}
+y-=55;if(D.sign.length){D.sign.forEach((s,i)=>{const x=40+i*188;garis(x,y,x+138,y);tx(x+69,y-14,s,10,{tengah:1})});y-=45}
+if(D.nota)tx(297,y,D.nota,11,{tengah:1});
+const O=["<</Type/Catalog/Pages 2 0 R>>","<</Type/Pages/Kids[3 0 R]/Count 1>>",`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>${logo?"/XObject<</Im1 7 0 R>>":""}>>>>`,`<</Length ${o.length}>>stream\n${o}endstream`,
+...["Times-Roman","Times-Bold"].map(f=>`<</Type/Font/Subtype/Type1/BaseFont/${f}/Encoding/WinAnsiEncoding>>`)];
+if(logo){const j=atob(logo.url.split(",")[1]);O.push(`<</Type/XObject/Subtype/Image/Width ${logo.w}/Height ${logo.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>stream\n${j}\nendstream`)}
+let d="%PDF-1.4\n";const X=O.map((b,i)=>{const at=d.length;d+=`${i+1} 0 obj\n${b}\nendobj\n`;return at});const x=d.length;
+d+=`xref\n0 ${O.length+1}\n0000000000 65535 f \n${X.map(a=>String(a).padStart(10,"0")+" 00000 n \n").join("")}trailer\n<</Size ${O.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+return Uint8Array.from(d,c=>c.charCodeAt(0))}
+function binaXLSX(){const R=[],G=[];
+const T=(v,s=0)=>({v,s}),E=T(""),row=(c,h)=>{R.push({c,h});return R.length},merge=(i,a="A",b="D")=>G.push(`${a}${i}:${b}${i}`),full=(v,s,h)=>merge(row([T(v,s),E,E,E],h));
+full(D.syk,1,22);full(D.alamat,2,30);if(D.tel)full(D.tel,2);full(D.tajuk,1,30);
+D.kiri.forEach((a,i)=>{const b=D.kanan[i];row([T(a[0]),T(": "+(a[1]||"-")),T(b[0]),T(": "+(b[1]||"-"))])});row([]);
+const h=row([T(D.butiran,3),T("",3),T("",3),T(D.amaun,3)],24);merge(h,"A","C");const m=R.length+1;
+for(const x of D.R)merge(row([T(x[0],4),T("",4),T("",4),{v:x[1],s:5,n:1}]),"A","C");
+const z=R.length;merge(row([T(D.jl,6),T("",6),T("",6),{v:D.jum,s:7,n:1,f:`SUM(D${m}:D${z})`}],22),"A","C");
+row([]);full(D.kata,2,30);
+if(D.sign.length){row([],45);const line="__________________";row([T(line,2),T(line,2),T("",2),T(line,2)]);const q=row([T(D.sign[0],2),T(D.sign[1],2),E,T(D.sign[2],2)])}
+if(D.nota){row([]);full(D.nota,2)}
+const sel=(c,ref)=>c.n?`<c r="${ref}" s="${c.s}">${c.f?`<f>${c.f}</f>`:""}<v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t>${esc(c.v)}</t></is></c>`;
+const ns="http://schemas.openxmlformats.org/",ct="application/vnd.openxmlformats-officedocument.",rns=ns+"officeDocument/2006/relationships";
+const rel=(t,to)=>`<Relationships xmlns="${ns}package/2006/relationships">${t.map((a,i)=>`<Relationship Id="rId${i+1}" Type="${rns}/${a}" Target="${to[i]}"/>`).join("")}</Relationships>`;
+const sheet=`<worksheet xmlns="${ns}spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><cols>${[20,28,19,26].map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${R.map((r,i)=>`<row r="${i+1}"${r.h?` ht="${r.h}" customHeight="1"`:""}>${r.c.map((c,k)=>sel(c,"ABCD"[k]+(i+1))).join("")}</row>`).join("")}</sheetData><mergeCells count="${G.length}">${G.map(x=>`<mergeCell ref="${x}"/>`).join("")}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0" footer="0"/><pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+const font=(sz,x="")=>`<font>${x}<sz val="${sz}"/><name val="Times New Roman"/></font>`;
+// [font, fill, border, nombor, jajaran]
+const X=[[0,0,0],[1,0,0,0,"center"],[0,0,0,0,"center"],[0,2,1,0,"center"],[0,0,1],[0,0,1,4,"right"],[2,0,1,0,"right"],[2,0,1,4,"right"]];
+const styles=`<styleSheet xmlns="${ns}spreadsheetml/2006/main"><fonts count="3">${font(11)}${font(15,"<b/>")}${font(11,"<b/>")}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFCCCCCC"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${X.length}">${X.map(([f,l,b,nf=0,h])=>`<xf fontId="${f}" fillId="${l}" borderId="${b}" numFmtId="${nf}" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"${h?` horizontal="${h}"`:""}/></xf>`).join("")}</cellXfs></styleSheet>`;
+return zip([["[Content_Types].xml",`<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}spreadsheetml.styles+xml"/></Types>`],
+["_rels/.rels",rel(["officeDocument"],["xl/workbook.xml"])],
+["xl/workbook.xml",`<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${rns}"><sheets><sheet name="Voucher" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+["xl/_rels/workbook.xml.rels",rel(["worksheet","styles"],["worksheets/sheet1.xml","styles.xml"])],
+["xl/styles.xml",styles],["xl/worksheets/sheet1.xml",sheet]])}
+const unduh=window.claude?.use?window.claude.use("downloads"):null;
+if(unduh)document.querySelector('[onclick="window.print()"]').hidden=true;
+async function muatTurun(data,jenis,sambungan){const nama=`baucar-gaji-${$("bulan").value}-${$("nama").value}`.replace(/[^\w-]+/g,"-")+"."+sambungan,blob=new Blob([data],{type:jenis});
+if(unduh){try{const d=await unduh;if(!d)throw 0;await d.save({filename:nama,data:blob})}catch{$("status").textContent="Fail tidak disimpan. Cuba tekan butang sekali lagi."}return}
+const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=nama;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+if(unduh)$("balik").hidden=true;
+const simpanPDF=()=>muatTurun(binaPDF(),"application/pdf","pdf");
+const simpanExcel=()=>muatTurun(binaXLSX(),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","xlsx");
+function muat(k){const x=baca("pekerja",{})[k];if(!x)return;for(const i of["syk","alamat","tel","nama","ic","bank","akaun","cara","bulan"])$(i).value=x[i]??"";lukis()}
+$("senarai").innerHTML='<option value="">-- Pilih --</option>'+Object.entries(baca("pekerja",{})).map(([k,x])=>`<option value="${esc(k)}">${esc(x.nama||k)}</option>`).join("");
+$("form").addEventListener("input",lukis);
+const kini=new Date().toLocaleDateString("en-CA");$("tarikh").value=kini;$("bulan").value=kini.slice(0,7);$("cara").value="Online Transfer";$("no").value="SV-"+kini.slice(0,7).replace("-","")+"-001";
+lukis();
+</script></body></html>
